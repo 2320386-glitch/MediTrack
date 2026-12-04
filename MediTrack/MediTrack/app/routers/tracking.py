@@ -2,12 +2,16 @@ import datetime
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
+from app.config import bd_now, bd_today
 from app.database import get_db
 from app.models import User, Medication, DoseLog, FamilyMember
 from app.schemas import DoseLogUpdate
 from app.auth import get_current_user
 
 router = APIRouter(prefix="/api/tracking", tags=["Tracking & Adherence"])
+
+VALID_SLOTS = {"morning", "afternoon", "night", "bedtime", "as_needed"}
+VALID_STATUSES = {"taken", "missed", "skipped", "pending"}
 
 def get_slots_for_pattern(pattern: str) -> List[str]:
     """Map Bangladeshi prescription notation to schedule slots"""
@@ -36,13 +40,30 @@ def get_daily_timeline(
     db: Session = Depends(get_db)
 ):
     if not target_date:
-        target_date = datetime.date.today()
+        target_date = bd_today()
 
     # If no member_id specified, pick the first family member (e.g. Self)
     if not member_id:
         first_member = db.query(FamilyMember).filter(FamilyMember.user_id == current_user.id).first()
         if not first_member:
-            return {"date": str(target_date), "slots": {}}
+            return {
+                "date": str(target_date),
+                "member_id": None,
+                "timeline": {
+                    "morning": [],
+                    "afternoon": [],
+                    "night": [],
+                    "bedtime": [],
+                    "as_needed": []
+                },
+                "summary": {
+                    "total": 0,
+                    "taken": 0,
+                    "missed": 0,
+                    "pending": 0,
+                    "adherence_rate": 100.0
+                }
+            }
         member_id = first_member.id
 
     # Active medications for this member valid on target_date
@@ -139,6 +160,13 @@ def log_dose(
     if not med:
         raise HTTPException(status_code=404, detail="Medication not found.")
 
+    if log_data.member_id != med.member_id:
+        raise HTTPException(status_code=400, detail="Medication does not belong to the specified family member.")
+    if log_data.slot not in VALID_SLOTS:
+        raise HTTPException(status_code=400, detail="Invalid dose slot.")
+    if log_data.status not in VALID_STATUSES:
+        raise HTTPException(status_code=400, detail="Invalid dose status.")
+
     # Find or create DoseLog
     log = db.query(DoseLog).filter(
         DoseLog.medication_id == log_data.medication_id,
@@ -146,7 +174,7 @@ def log_dose(
         DoseLog.slot == log_data.slot
     ).first()
 
-    now = datetime.datetime.utcnow() + datetime.timedelta(hours=6) # Bangladesh Time GMT+6
+    now = bd_now()  # Bangladesh Time GMT+6
 
     if not log:
         log = DoseLog(
@@ -177,7 +205,7 @@ def get_adherence_analytics(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    today = datetime.date.today()
+    today = bd_today()
     start_date = today - datetime.timedelta(days=days - 1)
 
     query = db.query(DoseLog).filter(
@@ -216,3 +244,56 @@ def get_adherence_analytics(
         "total_missed": missed_count,
         "daily_breakdown": daily_stats
     }
+
+@router.get("/logs")
+def get_dose_logs(
+    member_id: Optional[int] = None,
+    medication_id: Optional[int] = None,
+    start_date: Optional[datetime.date] = None,
+    end_date: Optional[datetime.date] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Fetch dose log history for the authenticated user."""
+    query = db.query(DoseLog).filter(DoseLog.user_id == current_user.id)
+    if member_id:
+        query = query.filter(DoseLog.member_id == member_id)
+    if medication_id:
+        query = query.filter(DoseLog.medication_id == medication_id)
+    if start_date:
+        query = query.filter(DoseLog.dose_date >= start_date)
+    if end_date:
+        query = query.filter(DoseLog.dose_date <= end_date)
+
+    logs = query.order_by(DoseLog.dose_date.desc(), DoseLog.id.desc()).limit(200).all()
+    return [
+        {
+            "id": l.id,
+            "medication_id": l.medication_id,
+            "member_id": l.member_id,
+            "dose_date": str(l.dose_date),
+            "slot": l.slot,
+            "status": l.status,
+            "taken_at": l.taken_at.isoformat() if l.taken_at else None,
+            "notes": l.notes
+        }
+        for l in logs
+    ]
+
+@router.delete("/log/{log_id}")
+def delete_dose_log(
+    log_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Undo/delete a logged dose entry."""
+    log = db.query(DoseLog).filter(
+        DoseLog.id == log_id,
+        DoseLog.user_id == current_user.id
+    ).first()
+    if not log:
+        raise HTTPException(status_code=404, detail="Dose log not found.")
+
+    db.delete(log)
+    db.commit()
+    return {"status": "success", "message": "Dose log removed."}

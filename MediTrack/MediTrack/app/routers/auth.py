@@ -3,7 +3,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import User, FamilyMember
-from app.schemas import UserCreate, UserLogin, UserResponse
+from app.schemas import UserCreate, UserLogin, UserResponse, UserProfileUpdate
 from app.auth import hash_password, verify_password, create_access_token, get_current_user
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -96,4 +96,29 @@ def logout_get():
 
 @router.get("/me", response_model=UserResponse)
 def get_current_user_profile(current_user: User = Depends(get_current_user)):
+    return current_user
+
+@router.put("/me", response_model=UserResponse)
+def update_current_user_profile(
+    profile_data: UserProfileUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Update authenticated user's profile details or password."""
+    if profile_data.name is not None:
+        clean_name = profile_data.name.strip()
+        if not clean_name:
+            raise HTTPException(status_code=400, detail="Name cannot be empty.")
+        current_user.name = clean_name
+
+    if profile_data.phone is not None:
+        current_user.phone = profile_data.phone.strip() or None
+
+    if profile_data.new_password:
+        if not profile_data.current_password or not verify_password(profile_data.current_password, current_user.hashed_password):
+            raise HTTPException(status_code=400, detail="Current password is incorrect.")
+        current_user.hashed_password = hash_password(profile_data.new_password)
+
+    db.commit()
+    db.refresh(current_user)
     return current_user

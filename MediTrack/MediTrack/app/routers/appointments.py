@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import User, Appointment, FamilyMember, Doctor
-from app.schemas import AppointmentCreate, AppointmentResponse
+from app.schemas import AppointmentCreate, AppointmentUpdate, AppointmentResponse
 from app.auth import get_current_user
 
 router = APIRouter(prefix="/api/appointments", tags=["Appointments & Chambers"])
@@ -57,6 +57,52 @@ def create_appointment(
     db.commit()
     db.refresh(new_apt)
     return new_apt
+
+@router.get("/{apt_id}", response_model=AppointmentResponse)
+def get_appointment(
+    apt_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Fetch a single appointment owned by the current user."""
+    apt = db.query(Appointment).filter(
+        Appointment.id == apt_id,
+        Appointment.user_id == current_user.id
+    ).first()
+    if not apt:
+        raise HTTPException(status_code=404, detail="Appointment not found.")
+    return apt
+
+@router.put("/{apt_id}", response_model=AppointmentResponse)
+def update_appointment(
+    apt_id: int,
+    apt_data: AppointmentUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Update appointment details, advice, serial, or follow-up date."""
+    apt = db.query(Appointment).filter(
+        Appointment.id == apt_id,
+        Appointment.user_id == current_user.id
+    ).first()
+    if not apt:
+        raise HTTPException(status_code=404, detail="Appointment not found.")
+
+    updates = apt_data.model_dump(exclude_unset=True)
+    if "member_id" in updates and updates["member_id"] is not None:
+        member = db.query(FamilyMember).filter(
+            FamilyMember.id == updates["member_id"],
+            FamilyMember.user_id == current_user.id
+        ).first()
+        if not member:
+            raise HTTPException(status_code=400, detail="Invalid family member profile.")
+
+    for field, value in updates.items():
+        setattr(apt, field, value)
+
+    db.commit()
+    db.refresh(apt)
+    return apt
 
 @router.put("/{apt_id}/status")
 def update_appointment_status(

@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
 from app.database import get_db
@@ -49,3 +49,11 @@ def get_doctor_filters(db: Session = Depends(get_db)):
         "divisions": divisions,
         "areas": areas
     }
+
+@router.get("/{doc_id}", response_model=DoctorResponse)
+def get_doctor(doc_id: int, db: Session = Depends(get_db)):
+    """Fetch a single doctor profile by ID."""
+    doc = db.query(Doctor).filter(Doctor.id == doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Doctor not found.")
+    return doc

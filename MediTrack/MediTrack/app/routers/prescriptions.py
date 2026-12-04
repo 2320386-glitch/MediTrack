@@ -6,10 +6,28 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import User, PrescriptionDocument, FamilyMember
-from app.config import UPLOAD_DIR
+from app.config import UPLOAD_DIR, bd_today
 from app.auth import get_current_user
+from app.schemas import PrescriptionUpdate
 
 router = APIRouter(prefix="/api/prescriptions", tags=["Prescription Vault"])
+
+ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".pdf"}
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+
+
+def _serialize_doc(doc: PrescriptionDocument) -> dict:
+    return {
+        "id": doc.id,
+        "title": doc.title,
+        "doctor_name": doc.doctor_name,
+        "hospital_clinic": doc.hospital_clinic,
+        "document_date": str(doc.document_date),
+        "file_path": doc.file_path,
+        "file_type": doc.file_type,
+        "diagnosis_summary": doc.diagnosis_summary,
+        "member_id": doc.member_id
+    }
 
 @router.get("")
 def get_prescriptions(
@@ -22,20 +40,22 @@ def get_prescriptions(
         query = query.filter(PrescriptionDocument.member_id == member_id)
     
     docs = query.order_by(PrescriptionDocument.document_date.desc()).all()
-    return [
-        {
-            "id": d.id,
-            "title": d.title,
-            "doctor_name": d.doctor_name,
-            "hospital_clinic": d.hospital_clinic,
-            "document_date": str(d.document_date),
-            "file_path": d.file_path,
-            "file_type": d.file_type,
-            "diagnosis_summary": d.diagnosis_summary,
-            "member_id": d.member_id
-        }
-        for d in docs
-    ]
+    return [_serialize_doc(d) for d in docs]
+
+@router.get("/{doc_id}")
+def get_prescription(
+    doc_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Fetch a single prescription document metadata."""
+    doc = db.query(PrescriptionDocument).filter(
+        PrescriptionDocument.id == doc_id,
+        PrescriptionDocument.user_id == current_user.id
+    ).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    return _serialize_doc(doc)
 
 @router.post("")
 @router.post("/upload")
@@ -67,12 +87,9 @@ def upload_prescription(
     if file and file.filename:
         # Generate safe file name
         ext = os.path.splitext(file.filename)[1].lower()
-        if ext in [".pdf"]:
-            file_type = "pdf"
-        elif ext in [".png", ".jpg", ".jpeg", ".webp"]:
-            file_type = "image"
-        else:
-            file_type = "document"
+        if ext not in ALLOWED_EXTENSIONS:
+            raise HTTPException(status_code=400, detail="Unsupported file type. Upload PNG, JPG, WEBP, or PDF.")
+        file_type = "pdf" if ext == ".pdf" else "image"
 
         UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         timestamp = int(datetime.datetime.utcnow().timestamp() * 1000)
@@ -80,8 +97,11 @@ def upload_prescription(
         destination = UPLOAD_DIR / safe_filename
 
         try:
+            content = file.file.read(MAX_UPLOAD_BYTES + 1)
+            if len(content) > MAX_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="File too large. Maximum size is 10 MB.")
             with open(destination, "wb") as buffer:
-                shutil.copyfileobj(file.file, buffer)
+                buffer.write(content)
         finally:
             file.file.close()
 
@@ -93,7 +113,7 @@ def upload_prescription(
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD.")
     else:
-        doc_date = datetime.date.today()
+        doc_date = bd_today()
 
     new_doc = PrescriptionDocument(
         user_id=current_user.id,
@@ -112,6 +132,37 @@ def upload_prescription(
 
     return {"status": "success", "id": new_doc.id, "title": new_doc.title}
 
+@router.put("/{doc_id}")
+def update_prescription(
+    doc_id: int,
+    doc_data: PrescriptionUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Update prescription metadata."""
+    doc = db.query(PrescriptionDocument).filter(
+        PrescriptionDocument.id == doc_id,
+        PrescriptionDocument.user_id == current_user.id
+    ).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    updates = doc_data.model_dump(exclude_unset=True)
+    if "title" in updates:
+        clean_title = (updates["title"] or "").strip()
+        if not clean_title:
+            raise HTTPException(status_code=400, detail="Document title is required.")
+        updates["title"] = clean_title
+
+    for field, value in updates.items():
+        if isinstance(value, str):
+            value = value.strip() or None
+        setattr(doc, field, value)
+
+    db.commit()
+    db.refresh(doc)
+    return _serialize_doc(doc)
+
 @router.delete("/{doc_id}")
 def delete_prescription(
     doc_id: int,
@@ -124,6 +175,12 @@ def delete_prescription(
     ).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found.")
+
+    if doc.file_path and doc.file_path.startswith("/uploads/"):
+        filename = doc.file_path.removeprefix("/uploads/")
+        file_target = (UPLOAD_DIR / filename).resolve()
+        if file_target.parent == UPLOAD_DIR.resolve() and file_target.is_file():
+            file_target.unlink()
 
     db.delete(doc)
     db.commit()

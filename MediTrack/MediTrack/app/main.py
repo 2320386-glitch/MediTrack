@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
-from app.config import BASE_DIR, UPLOAD_DIR
+from app.config import BASE_DIR, UPLOAD_DIR, bd_today
 from app.database import engine, Base, get_db, SessionLocal
 from app.models import User, FamilyMember, Medication, Appointment, PrescriptionDocument, Doctor, MedicineCatalog, DoseLog
 from app.seed_data import seed_database
@@ -48,6 +48,15 @@ app.include_router(appointments.router)
 app.include_router(doctors.router)
 app.include_router(prescriptions.router)
 app.include_router(admin.router)
+
+@app.get("/api/health", tags=["Health"])
+def health_check():
+    """Health check endpoint for deployment monitors."""
+    return {
+        "status": "ok",
+        "service": "MediTrack Bangladesh",
+        "date_bd": str(bd_today())
+    }
 
 # Helper function to get active member for user
 def get_user_and_active_member(request: Request, db: Session, member_id: int = None):

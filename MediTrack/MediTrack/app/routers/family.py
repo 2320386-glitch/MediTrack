@@ -13,6 +13,21 @@ def get_family_members(current_user: User = Depends(get_current_user), db: Sessi
     members = db.query(FamilyMember).filter(FamilyMember.user_id == current_user.id).all()
     return members
 
+@router.get("/{member_id}", response_model=FamilyMemberResponse)
+def get_family_member(
+    member_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Fetch a single family member profile owned by the current user."""
+    member = db.query(FamilyMember).filter(
+        FamilyMember.id == member_id,
+        FamilyMember.user_id == current_user.id
+    ).first()
+    if not member:
+        raise HTTPException(status_code=404, detail="Family member not found.")
+    return member
+
 @router.post("", response_model=FamilyMemberResponse)
 def add_family_member(
     member_data: FamilyMemberCreate,
@@ -74,6 +89,10 @@ def delete_family_member(
     ).first()
     if not member:
         raise HTTPException(status_code=404, detail="Family member not found.")
+
+    total_members = db.query(FamilyMember).filter(FamilyMember.user_id == current_user.id).count()
+    if total_members <= 1:
+        raise HTTPException(status_code=400, detail="Cannot delete your only family profile.")
 
     db.delete(member)
     db.commit()

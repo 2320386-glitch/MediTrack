@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import or_
 from app.database import get_db
 from app.models import User, Medication, MedicineCatalog, FamilyMember
-from app.schemas import MedicationCreate, MedicationResponse
+from app.schemas import MedicationCreate, MedicationUpdate, MedicationResponse
 from app.auth import get_current_user
 
 router = APIRouter(prefix="/api/medications", tags=["Medications"])
@@ -87,6 +87,52 @@ def add_medication(
     db.commit()
     db.refresh(new_med)
     return new_med
+
+@router.get("/{med_id}", response_model=MedicationResponse)
+def get_medication(
+    med_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Fetch a single medication owned by the current user."""
+    med = db.query(Medication).filter(
+        Medication.id == med_id,
+        Medication.user_id == current_user.id
+    ).first()
+    if not med:
+        raise HTTPException(status_code=404, detail="Medication not found.")
+    return med
+
+@router.put("/{med_id}", response_model=MedicationResponse)
+def update_medication(
+    med_id: int,
+    med_data: MedicationUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Update medication details or schedule."""
+    med = db.query(Medication).filter(
+        Medication.id == med_id,
+        Medication.user_id == current_user.id
+    ).first()
+    if not med:
+        raise HTTPException(status_code=404, detail="Medication not found.")
+
+    updates = med_data.model_dump(exclude_unset=True)
+    if "member_id" in updates and updates["member_id"] is not None:
+        member = db.query(FamilyMember).filter(
+            FamilyMember.id == updates["member_id"],
+            FamilyMember.user_id == current_user.id
+        ).first()
+        if not member:
+            raise HTTPException(status_code=400, detail="Invalid family member profile.")
+
+    for field, value in updates.items():
+        setattr(med, field, value)
+
+    db.commit()
+    db.refresh(med)
+    return med
 
 @router.put("/{med_id}/toggle-status")
 def toggle_medication_status(

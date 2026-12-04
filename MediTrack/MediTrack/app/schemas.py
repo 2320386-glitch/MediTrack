@@ -1,6 +1,7 @@
 import datetime
 from typing import Optional, List
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
+from app.config import bd_today
 
 # User Schemas
 class UserCreate(BaseModel):
@@ -23,6 +24,12 @@ class UserResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+class UserProfileUpdate(BaseModel):
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    current_password: Optional[str] = None
+    new_password: Optional[str] = Field(default=None, min_length=6)
 
 # Family Member Schemas
 class FamilyMemberCreate(BaseModel):
@@ -63,9 +70,28 @@ class MedicationCreate(BaseModel):
     afternoon_time: str = "14:00"
     night_time: str = "21:30"
     bedtime_time: str = "23:00"
-    start_date: datetime.date = datetime.date.today()
+    start_date: datetime.date = Field(default_factory=bd_today)
     end_date: Optional[datetime.date] = None
     is_chronic: bool = False
+    doctor_name: Optional[str] = None
+    instructions: Optional[str] = None
+
+class MedicationUpdate(BaseModel):
+    member_id: Optional[int] = None
+    brand_name: Optional[str] = None
+    generic_name: Optional[str] = None
+    dosage_form: Optional[str] = None
+    strength: Optional[str] = None
+    schedule_pattern: Optional[str] = None
+    meal_timing: Optional[str] = None
+    morning_time: Optional[str] = None
+    afternoon_time: Optional[str] = None
+    night_time: Optional[str] = None
+    bedtime_time: Optional[str] = None
+    start_date: Optional[datetime.date] = None
+    end_date: Optional[datetime.date] = None
+    is_chronic: Optional[bool] = None
+    is_active: Optional[bool] = None
     doctor_name: Optional[str] = None
     instructions: Optional[str] = None
 
@@ -117,6 +143,21 @@ class AppointmentCreate(BaseModel):
     doctor_advice: Optional[str] = None
     follow_up_date: Optional[datetime.date] = None
 
+class AppointmentUpdate(BaseModel):
+    member_id: Optional[int] = None
+    doctor_id: Optional[int] = None
+    doctor_name: Optional[str] = None
+    specialty: Optional[str] = None
+    chamber_name: Optional[str] = None
+    chamber_address: Optional[str] = None
+    appointment_date: Optional[datetime.date] = None
+    appointment_time: Optional[str] = None
+    serial_number: Optional[str] = None
+    serial_contact: Optional[str] = None
+    status: Optional[str] = Field(default=None, pattern="^(Upcoming|Completed|Cancelled)$")
+    doctor_advice: Optional[str] = None
+    follow_up_date: Optional[datetime.date] = None
+
 class AppointmentResponse(BaseModel):
     id: int
     user_id: int
@@ -158,3 +199,10 @@ class DoctorResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+class PrescriptionUpdate(BaseModel):
+    title: Optional[str] = None
+    doctor_name: Optional[str] = None
+    hospital_clinic: Optional[str] = None
+    document_date: Optional[datetime.date] = None
+    diagnosis_summary: Optional[str] = None
