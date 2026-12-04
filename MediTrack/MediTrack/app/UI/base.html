@@ -135,7 +135,7 @@
                     <!-- User Account / Logout -->
                     <div class="flex items-center gap-2 pl-2 border-l border-slate-200">
                         <span class="text-xs font-bold text-slate-700 hidden md:inline px-2 py-1 bg-slate-100 rounded-lg">{{ user.name }}</span>
-                        <a href="/api/auth/logout" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition" data-i18n-title="nav_logout_title" title="লগআউট">
+                        <a href="/api/auth/logout" onclick="localStorage.removeItem('meditrack_active_member_id')" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition" data-i18n-title="nav_logout_title" title="লগআউট">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
                             </svg>

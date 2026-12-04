@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import User, FamilyMember
@@ -72,10 +73,26 @@ def login(login_data: UserLogin, response: Response, db: Session = Depends(get_d
     }
 
 @router.post("/logout")
-@router.get("/logout")
-def logout(response: Response):
-    response.delete_cookie("access_token")
+def logout_post(response: Response):
+    response.delete_cookie(
+        key="access_token",
+        path="/",
+        httponly=True,
+        samesite="lax"
+    )
     return {"status": "success", "message": "Successfully logged out."}
+
+@router.get("/logout")
+def logout_get():
+    redirect_response = RedirectResponse(url="/login", status_code=302)
+    redirect_response.delete_cookie(
+        key="access_token",
+        path="/",
+        httponly=True,
+        samesite="lax"
+    )
+    redirect_response.headers["Cache-Control"] = "no-store"
+    return redirect_response
 
 @router.get("/me", response_model=UserResponse)
 def get_current_user_profile(current_user: User = Depends(get_current_user)):
