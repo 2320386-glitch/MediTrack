@@ -27,8 +27,17 @@
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
         {% for doc in prescriptions %}
         <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col justify-between">
-            <div class="relative bg-slate-100 aspect-[4/3] overflow-hidden flex items-center justify-center cursor-pointer group" onclick="viewDocument('{{ doc.file_path }}', '{{ doc.title }}')">
+            <div class="relative bg-slate-100 aspect-[4/3] overflow-hidden flex items-center justify-center cursor-pointer group"
+                 data-file-path="{{ doc.file_path }}" data-title="{{ doc.title }}" data-file-type="{{ doc.file_type }}"
+                 onclick="viewDocumentFromEl(this)">
+                {% if doc.file_type == 'pdf' %}
+                <div class="flex flex-col items-center justify-center text-slate-600 gap-2">
+                    <span class="text-5xl">📄</span>
+                    <span class="text-xs font-bold bg-rose-100 text-rose-700 px-2.5 py-0.5 rounded-full">PDF Document</span>
+                </div>
+                {% else %}
                 <img src="{{ doc.file_path }}" alt="{{ doc.title }}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
+                {% endif %}
                 <div class="absolute inset-0 bg-slate-900/30 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white font-bold text-xs gap-1">
                     <span data-i18n="rx_zoom">🔍 বড় করে দেখুন</span>
                 </div>
@@ -54,7 +63,8 @@
             </div>
 
             <div class="p-4 pt-0 border-t border-slate-100 flex justify-between items-center text-xs">
-                <button onclick="viewDocument('{{ doc.file_path }}', '{{ doc.title }}')" data-i18n="rx_view" class="text-primary-700 font-bold hover:underline">
+                <button data-file-path="{{ doc.file_path }}" data-title="{{ doc.title }}" data-file-type="{{ doc.file_type }}"
+                        onclick="viewDocumentFromEl(this)" data-i18n="rx_view" class="text-primary-700 font-bold hover:underline">
                     দেখুন →
                 </button>
                 <button onclick="deleteDoc({{ doc.id }})" data-i18n="rx_delete" class="text-rose-600 hover:text-rose-800 font-medium">
@@ -134,6 +144,7 @@
         </div>
         <div class="max-h-[80vh] overflow-y-auto rounded-xl flex justify-center bg-slate-50 p-2">
             <img id="preview-img" src="" alt="Prescription" class="max-w-full h-auto rounded-lg shadow">
+            <iframe id="preview-pdf" src="" class="w-full h-[70vh] rounded-lg shadow hidden"></iframe>
         </div>
     </div>
 </div>
@@ -149,34 +160,68 @@ function closeUploadModal() {
     document.getElementById('upload-modal').classList.add('hidden');
 }
 
-function viewDocument(filePath, title) {
-    document.getElementById('preview-title').innerText = title;
-    document.getElementById('preview-img').src = filePath;
+function viewDocumentFromEl(el) {
+    viewDocument(el.dataset.filePath, el.dataset.title, el.dataset.fileType);
+}
+
+function viewDocument(filePath, title, fileType) {
+    document.getElementById('preview-title').innerText = title || '';
+    const imgEl = document.getElementById('preview-img');
+    const pdfEl = document.getElementById('preview-pdf');
+    const isPdf = fileType === 'pdf' || (filePath && filePath.toLowerCase().endsWith('.pdf'));
+
+    if (isPdf) {
+        imgEl.classList.add('hidden');
+        imgEl.src = '';
+        pdfEl.src = filePath;
+        pdfEl.classList.remove('hidden');
+    } else {
+        pdfEl.classList.add('hidden');
+        pdfEl.src = '';
+        imgEl.src = filePath;
+        imgEl.classList.remove('hidden');
+    }
     document.getElementById('preview-modal').classList.remove('hidden');
 }
 
 function closePreviewModal() {
     document.getElementById('preview-modal').classList.add('hidden');
+    document.getElementById('preview-pdf').src = '';
 }
 
 document.getElementById('upload-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const formData = new FormData(e.target);
+    const form = e.target;
+    const submitBtn = form.querySelector('button[type="submit"]');
+    const formData = new FormData(form);
 
+    if (submitBtn) submitBtn.disabled = true;
     try {
-        const res = await fetch('/api/prescriptions/upload', {
+        const res = await fetch('/api/prescriptions', {
             method: 'POST',
             body: formData
         });
         if (res.ok) {
             showToast(t('rx_toast_uploaded'), "success");
             closeUploadModal();
+            form.reset();
             setTimeout(() => window.location.reload(), 500);
         } else {
-            showToast("Failed to upload", "error");
+            let errMsg = "Failed to upload";
+            try {
+                const err = await res.json();
+                if (err && err.detail) {
+                    errMsg = Array.isArray(err.detail)
+                        ? err.detail.map(item => item.msg || String(item)).join(', ')
+                        : err.detail;
+                }
+            } catch (_) {}
+            showToast(errMsg, "error");
         }
     } catch (e) {
         showToast("Error occurred", "error");
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
     }
 });
 
