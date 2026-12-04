@@ -121,5 +121,16 @@ MediCare/
 ├── test_endpoints.py          # Automated test suite for all routes & templates
 ├── run.py                     # Entry point to launch the web server
 ├── requirements.txt           # Project dependencies
+├── API_DOCUMENTATION.md       # Full REST API reference
 └── README.md                  # Project documentation
 ```
+
+---
+
+## 📚 API Documentation
+
+Full endpoint documentation (authentication, request/response schemas, query parameters, and status codes) is available in [API_DOCUMENTATION.md](./API_DOCUMENTATION.md).
+
+When the server is running, interactive docs are also served at:
+- **Swagger UI:** `/docs`
+- **ReDoc:** `/redoc`
